@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <title>Gusanito con cámara</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+        :root {
+            --bg1: #141e30;
+            --bg2: #243b55;
+            --card-bg: #ffffff;
+            --accent: #4caf50;
+            --accent-soft: #c8e6c9;
+            --text-main: #222222;
+            --border-soft: #e0e0e0;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: system-ui, sans-serif;
+            background: linear-gradient(135deg, var(--bg1), var(--bg2));
+            padding: 16px;
+        }
+
+        .card {
+            width: 100%;
+            max-width: 420px;
+            background: var(--card-bg);
+            border-radius: 18px;
+            box-shadow: 0 14px 30px rgba(0,0,0,0.25);
+            padding: 18px 18px 20px;
+        }
+
+        #game {
+            border-radius: 14px;
+            border: 1px solid var(--border-soft);
+            display: block;
+            margin: 0 auto 10px auto;
+            background: #f5f5f5;
+        }
+
+        .scoreboard {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+            background: var(--accent-soft);
+            border-radius: 12px;
+            padding: 6px 10px;
+            margin-top: 4px;
+        }
+
+        #restartBtn, #pauseBtn {
+            width: 100%;
+            padding: 10px 16px;
+            font-size: 1rem;
+            font-weight: 600;
+            border-radius: 999px;
+            border: none;
+            margin: 8px 0 4px 0;
+            cursor: pointer;
+            background: var(--accent);
+            color: white;
+            box-shadow: 0 6px 14px rgba(0,0,0,0.25);
+        }
+
+        #pauseBtn { background: #607d8b; }
+
+        #videoCam, #photo { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <canvas id="game" width="360" height="360"></canvas>
+
+        <div class="scoreboard">
+            <span>Puntaje: <strong id="scoreValue">0</strong></span>
+            <span>Mejor: <strong id="bestScoreValue">0</strong></span>
+            <span>Nivel:  <strong id="levelValue">1</strong></span>
+        </div>
+
+        <button id="pauseBtn">Pausar</button>
+        <button id="restartBtn">Reiniciar y tomar foto</button>
+    </div>
+
+    <!-- Cámara (oculta) -->
+    <video id="videoCam" autoplay playsinline></video>
+    <canvas id="photo" width="320" height="220"></canvas>
+
+    <script>
+        /* =========================
+           JUEGO DEL GUSANITO
+        ========================== */
+        const canvas = document.getElementById("game");
+        const ctx = canvas.getContext("2d");
+
+        const tileSize = 20;
+        const tileCount = canvas.width / tileSize;
+
+        let snake, vx, vy, food;
+        let score = 0, bestScore = 0, level = 1;
+        let delay = 110, loop = null, paused = false;
+
+        const scoreEl = document.getElementById("scoreValue");
+        const bestEl  = document.getElementById("bestScoreValue");
+        const levelEl = document.getElementById("levelValue");
+        const pauseBtn = document.getElementById("pauseBtn");
+
+        function vibrar(ms) {
+            if (navigator.vibrate) navigator.vibrate(ms);
+        }
+
+        function updateUI() {
+            scoreEl.textContent = score;
+            bestEl.textContent  = bestScore;
+            levelEl.textContent = level;
+        }
+
+        function calcSpeed(s) {
+            return Math.max(60, 130 - s * 4); // más puntos = más rápido
+        }
+
+        function calcLevel(s) {
+            return 1 + Math.floor(s / 5); // cada 5 puntos sube nivel
+        }
+
+        function restartLoop() {
+            clearInterval(loop);
+            loop = setInterval(gameLoop, delay);
+        }
+
+        function startGame() {
+            snake = [{ x: 8, y: 8 }];
+            vx = 1; vy = 0;
+            food = { x: 5, y: 5 };
+            score = 0;
+            level = 1;
+            delay = 110;
+            paused = false;
+            pauseBtn.textContent = "Pausar";
+
+            placeFood();
+            restartLoop();
+            updateUI();
+        }
+
+        function placeFood() {
+            food.x = Math.floor(Math.random() * tileCount);
+            food.y = Math.floor(Math.random() * tileCount);
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+        }
+
+        function update() {
+            const head = {
+                x: snake[0].x + vx,
+                y: snake[0].y + vy
+            };
+
+            // salir por un lado y entrar por el otro
+            if (head.x < 0) head.x = tileCount - 1;
+            if (head.x >= tileCount) head.x = 0;
+            if (head.y < 0) head.y = tileCount - 1;
+            if (head.y >= tileCount) head.y = 0;
+
+            snake.unshift(head);
+
+            if (head.x === food.x && head.y === food.y) {
+                score++;
+                vibrar(40);
+                if (score > bestScore) bestScore = score;
+                level = calcLevel(score);
+                delay = calcSpeed(score);
+                restartLoop();
+                placeFood();
+            } else {
+                snake.pop();
+            }
+
+            updateUI();
+        }
+
+        function draw() {
+            // fondo
+            ctx.fillStyle = "#f3f7e7";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // cuadrícula suave
+            ctx.strokeStyle = "#e0e0e0";
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i < tileCount; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * tileSize, 0);
+                ctx.lineTo(i * tileSize, canvas.height);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(0, i * tileSize);
+                ctx.lineTo(canvas.width, i * tileSize);
+                ctx.stroke();
+            }
+
+            // comida (círculo rojo)
+            ctx.fillStyle = "#e53935";
+            ctx.beginPath();
+            ctx.arc(
+                food.x * tileSize + tileSize / 2,
+                food.y * tileSize + tileSize / 2,
+                tileSize / 2 - 2,
+                0,
+                Math.PI * 2
+            );
+            ctx.fill();
+
+            // cuerpo del gusanito
+            ctx.fillStyle = "#4caf50";
+            for (let i = 1; i < snake.length; i++) {
+                const s = snake[i];
+                ctx.fillRect(
+                    s.x * tileSize + 2,
+                    s.y * tileSize + 2,
+                    tileSize - 4,
+                    tileSize - 4
+                );
+            }
+
+            // cabeza
+            const h = snake[0];
+            ctx.fillStyle = "#2e7d32";
+            ctx.fillRect(
+                h.x * tileSize + 2,
+                h.y * tileSize + 2,
+                tileSize - 4,
+                tileSize - 4
+            );
+
+            // OJOS del gusanito
+            ctx.fillStyle = "#ffffff";
+            const ojoTam = 3;
+            const baseX = h.x * tileSize;
+            const baseY = h.y * tileSize;
+            let ojo1X, ojo1Y, ojo2X, ojo2Y;
+
+            if (vx === 1 && vy === 0) {          // derecha
+                ojo1X = baseX + tileSize - 7;
+                ojo2X = baseX + tileSize - 7;
+                ojo1Y = baseY + 4;
+                ojo2Y = baseY + tileSize - 8;
+            } else if (vx === -1 && vy === 0) {  // izquierda
+                ojo1X = baseX + 4;
+                ojo2X = baseX + 4;
+                ojo1Y = baseY + 4;
+                ojo2Y = baseY + tileSize - 8;
+            } else if (vy === -1 && vx === 0) {  // arriba
+                ojo1Y = baseY + 4;
+                ojo2Y = baseY + 4;
+                ojo1X = baseX + 4;
+                ojo2X = baseX + tileSize - 8;
+            } else {                             // abajo
+                ojo1Y = baseY + tileSize - 8;
+                ojo2Y = baseY + tileSize - 8;
+                ojo1X = baseX + 4;
+                ojo2X = baseX + tileSize - 8;
+            }
+
+            ctx.fillRect(ojo1X, ojo1Y, ojoTam, ojoTam);
+            ctx.fillRect(ojo2X, ojo2Y, ojoTam, ojoTam);
+        }
+
+        function setDir(dir) {
+            if (dir === "up" && vy !== 1)    { vx = 0; vy = -1; }
+            if (dir === "down" && vy !== -1) { vx = 0; vy =  1; }
+            if (dir === "left" && vx !== 1)  { vx = -1; vy = 0; }
+            if (dir === "right" && vx !== -1){ vx =  1; vy = 0; }
+        }
+
+        // controles con teclado
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowUp")    setDir("up");
+            if (e.key === "ArrowDown")  setDir("down");
+            if (e.key === "ArrowLeft")  setDir("left");
+            if (e.key === "ArrowRight") setDir("right");
+        });
+
+        // pausa / reanudar
+        pauseBtn.addEventListener("click", () => {
+            paused = !paused;
+            if (paused) {
+                clearInterval(loop);
+                pauseBtn.textContent = "Reanudar";
+            } else {
+                restartLoop();
+                pauseBtn.textContent = "Pausar";
+            }
+        });
+
+        /* =========================
+           CÁMARA + FOTO + DESCARGA
+        ========================== */
+        const video = document.getElementById("videoCam");
+        const photoCanvas = document.getElementById("photo");
+        const photoCtx = photoCanvas.getContext("2d");
+        let stream = null;
+
+        async function ensureCam() {
+            if (stream) return;
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                alert("La cámara no es soportada en este dispositivo/navegador.");
+                return;
+            }
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "environment" }
+                });
+            } catch (e) {
+                alert("Debes permitir el acceso a la cámara en tu navegador/app.");
+                return;
+            }
+            video.srcObject = stream;
+            await video.play();
+        }
+
+        function takePhoto() {
+            if (!stream) {
+                alert("La cámara no está activa.");
+                return;
+            }
+            photoCanvas.width = video.videoWidth || 320;
+            photoCanvas.height = video.videoHeight || 240;
+            photoCtx.drawImage(video, 0, 0, photoCanvas.width, photoCanvas.height);
+
+            const a = document.createElement("a");
+            a.href = photoCanvas.toDataURL("image/jpeg");
+            a.download = "foto_gusanito_" + Date.now() + ".jpg";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+
+        document.getElementById("restartBtn").addEventListener("click", async () => {
+            startGame();
+            vibrar(60);
+            await ensureCam();
+            setTimeout(() => takePhoto(), 900);
+        });
+
+        // iniciar al cargar
+        startGame();
+    </script>
+</body>
+</html>
